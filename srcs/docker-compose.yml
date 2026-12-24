@@ -1,0 +1,162 @@
+name: inception
+
+services:
+  mariadb:
+    container_name: mariadb
+    build: requirements/mariadb
+    image: mariadb:inception
+    env_file: .env
+    secrets:
+      - db_root_password
+      - db_password
+    volumes:
+      - mariadb:/var/lib/mysql
+    networks:
+      - inception
+    healthcheck:
+      test: ["CMD", "test", "-S", "/run/mysqld/mysqld.sock"]
+      interval: 5s
+      start_period: 30s
+    restart: unless-stopped
+
+  wordpress:
+    container_name: wordpress
+    build: requirements/wordpress
+    image: wordpress:inception
+    env_file: .env
+    secrets:
+      - db_password
+      - wp_admin_password
+      - wp_user_password
+    volumes:
+      - wordpress:/var/www/html
+    networks:
+      - inception
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "pgrep", "php-fpm"]
+      interval: 5s
+      start_period: 5m
+    restart: unless-stopped
+
+  nginx:
+    container_name: nginx
+    build: requirements/nginx
+    image: nginx:inception
+    ports:
+      - "443:443"
+    volumes:
+      - wordpress:/var/www/html
+    networks:
+      - inception
+    depends_on:
+      wordpress:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Bonus services
+
+  redis:
+    container_name: redis
+    build: requirements/bonus/redis
+    image: redis:inception
+    networks:
+      - inception
+    restart: unless-stopped
+
+  ftp:
+    container_name: ftp
+    build: requirements/bonus/ftp
+    image: ftp:inception
+    init: true
+    env_file: .env
+    secrets:
+      - ftp_password
+    ports:
+      - "21:21"
+      - "21000-21010:21000-21010"
+    volumes:
+      - wordpress:/var/www/html
+    networks:
+      - inception
+    restart: unless-stopped
+
+  website:
+    container_name: website
+    build: requirements/bonus/website
+    image: website:inception
+    init: true
+    ports:
+      - "8080:8080"
+    networks:
+      - inception
+    restart: unless-stopped
+
+  adminer:
+    container_name: adminer
+    build: requirements/bonus/adminer
+    image: adminer:inception
+    init: true
+    ports:
+      - "8081:8081"
+    networks:
+      - inception
+    restart: unless-stopped
+
+  portainer:
+    container_name: portainer
+    build: requirements/bonus/portainer
+    image: portainer:inception
+    secrets:
+      - portainer_password
+    ports:
+      - "9443:9443"
+    volumes:
+      - portainer:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - inception
+    restart: unless-stopped
+
+networks:
+  inception:
+    name: inception
+    driver: bridge
+
+volumes:
+  mariadb:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /home/aakpinar/data/mariadb
+  wordpress:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /home/aakpinar/data/wordpress
+  portainer:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /home/aakpinar/data/portainer
+
+secrets:
+  db_root_password:
+    file: ../secrets/db_root_password.txt
+  db_password:
+    file: ../secrets/db_password.txt
+  wp_admin_password:
+    file: ../secrets/wp_admin_password.txt
+  wp_user_password:
+    file: ../secrets/wp_user_password.txt
+  ftp_password:
+    file: ../secrets/ftp_password.txt
+  portainer_password:
+    file: ../secrets/portainer_password.txt
